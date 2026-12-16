@@ -1,0 +1,33 @@
+name: rvs-demo
+services: # тут описываем что запускаем вместе
+  db:
+    image: postgres:17-alpine # готовый образ с PostgreSQL 17
+    environment: # переменные окружения. по ним postgres при первом запуске создает бд
+      POSTGRES_DB: achievement2
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Задай пароль в .env}
+    volumes:
+      - data:/var/lib/postgresql/data # data - том. пересоздали контейнер, записи остались
+      # сюда кладем наш sql, postgres сам его выполнит при создании бд
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro # ro - только чтение
+    healthcheck: # pg_isready проверяет, принимает ли бд подключения
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "achievement2"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: . # образ для api собираем сами, Dockerfile лежит в этой папке
+    ports:
+      - "127.0.0.1:8080:8000" # 8080 в убунту, 8000 внутри контейнера
+    environment:
+      PGHOST: db # db - так назвали сервис выше. 127.0.0.1 тут указывал бы на сам api
+      PGDATABASE: achievement2 # к какой бд подключаемся
+      PGUSER: postgres # под каким пользователем
+      PGPASSWORD: ${DB_PASSWORD} # тот же пароль из .env, что и у бд выше
+    depends_on: # ждем пока бд начнет отвечать, потом запускаем api
+      db:
+        condition: service_healthy
+
+volumes:
+  data:
