@@ -1,0 +1,129 @@
+# просим у k3s место на диске для бд. если под пересоздать, таблица останется
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rvs-data
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 512Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rvs-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # сначала останавливаем старую бд, потом запускаем новую с тем же диском
+  selector:
+    matchLabels: {app: rvs-db}
+  template:
+    metadata:
+      labels: {app: rvs-db}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_DB
+              value: achievement2
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: rvs-password, key: DB_PASSWORD}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: schema
+              mountPath: /docker-entrypoint-initdb.d/schema.sql
+              subPath: schema.sql
+              readOnly: true
+          readinessProbe: # проверяем что бд уже принимает подключения по сети
+            exec:
+              command: [pg_isready, "-h", "127.0.0.1", "-U", postgres, "-d", achievement2]
+            periodSeconds: 3
+            timeoutSeconds: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: rvs-data}
+        - name: schema
+          configMap: {name: rvs-schema}
+---
+# у пода может поменяться ip, поэтому в питоне обращаемся к бд по имени сервиса
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  selector: {app: rvs-db}
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rvs-api
+spec:
+  replicas: 2 # две копии приложения работают с одной бд
+  selector:
+    matchLabels: {app: rvs-api}
+  template:
+    metadata:
+      labels: {app: rvs-api}
+    spec:
+      containers:
+        - name: api
+          image: docker.io/library/rvs-demo-api:latest
+          imagePullPolicy: IfNotPresent # образ уже загрузили в локальный кластер
+          env:
+            - name: PGHOST
+              value: db
+            - name: PGDATABASE
+              value: achievement2
+            - name: PGUSER
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: rvs-password, key: DB_PASSWORD}
+          readinessProbe:
+            httpGet:
+              path: /docs
+              port: 8000
+            periodSeconds: 3
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rvs-api
+spec:
+  type: NodePort
+  selector: {app: rvs-api} # запрос попадет в один из двух подов
+  ports:
+    - port: 8000
+      targetPort: 8000 # на этом порту слушает uvicorn
+      nodePort: 30083 # через этот порт обращаемся к приложению на узле
+---
+# еще один вход через traefik. запрос по /increment идет в тот же сервис
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rvs-api
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rvs-api
+                port:
+                  number: 8000
