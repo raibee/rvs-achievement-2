@@ -65,24 +65,35 @@ spec:
     - port: 5432
       targetPort: 5432
 ---
-apiVersion: apps/v1
-kind: Deployment
+apiVersion: v1
+kind: Service
 metadata:
-  name: rvs-api
+  name: broker
 spec:
-  strategy:
-    rollingUpdate: {maxSurge: 2, maxUnavailable: 0}
-  replicas: 2 # две копии приложения работают с одной бд
+  clusterIP: None # по имени broker находим под с очередью
+  selector: {app: rvs-broker}
+  ports:
+    - port: 9000
+      targetPort: 9000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rvs-broker
+spec:
+  serviceName: broker
+  replicas: 1 # под rvs-broker-0 один. при обновлении сначала остановится старый
   selector:
-    matchLabels: {app: rvs-api}
+    matchLabels: {app: rvs-broker}
   template:
     metadata:
-      labels: {app: rvs-api}
+      labels: {app: rvs-broker}
     spec:
       containers:
-        - name: api
-          image: docker.io/library/rvs-demo-api:async-v1
-          imagePullPolicy: IfNotPresent # образ уже загрузили в локальный кластер
+        - name: broker
+          image: docker.io/library/rvs-demo-api:ordered-v1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-u", "broker.py"]
           env:
             - name: PGHOST
               value: db
@@ -94,8 +105,38 @@ spec:
               valueFrom:
                 secretKeyRef: {name: rvs-password, key: DB_PASSWORD}
           readinessProbe:
+            tcpSocket:
+              port: 9000
+            periodSeconds: 3
+            timeoutSeconds: 3
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rvs-api
+spec:
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  replicas: 2 # оба пода отправляют числа в одну очередь
+  selector:
+    matchLabels: {app: rvs-api}
+  template:
+    metadata:
+      labels: {app: rvs-api}
+    spec:
+      containers:
+        - name: api
+          image: docker.io/library/rvs-demo-api:ordered-v1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BROKER_HOST
+              value: broker
+            - name: BROKER_PORT
+              value: "9000"
+          readinessProbe:
             httpGet:
-              path: /docs
+              path: /health
               port: 8000
             periodSeconds: 3
             timeoutSeconds: 3

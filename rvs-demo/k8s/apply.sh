@@ -36,7 +36,15 @@ data:
 $(sed 's/^/    /' schema.sql)
 EOF
 
+# старый api писал напрямую в бд. ждем пока он закончит, потом брокер прочитает таблицу
+old=$(kubectl -n "$ns" get deploy rvs-api --ignore-not-found -o jsonpath='{.spec.template.spec.containers[0].image}')
+if [[ -n "$old" && "$old" != *:ordered-v1 ]]; then
+    kubectl -n "$ns" scale deployment/rvs-api --replicas=0
+    kubectl -n "$ns" wait --for=delete pods -l app=rvs-api --timeout=750s
+fi
+
 kubectl -n "$ns" apply -f - < k8s/rvs.yaml
 kubectl -n "$ns" rollout status deployment/rvs-db --timeout=750s
+kubectl -n "$ns" rollout status statefulset/rvs-broker --timeout=750s
 kubectl -n "$ns" rollout status deployment/rvs-api --timeout=750s
 kubectl -n "$ns" get pods,svc,ingress

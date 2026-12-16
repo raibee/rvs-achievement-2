@@ -7,7 +7,7 @@ clear
 echo "kubectl -n rvs-demo get pods"
 kubectl -n rvs-demo get pods
 echo
-kubectl -n rvs-demo get deploy,svc,ingress
+kubectl -n rvs-demo get deploy,sts,svc,ingress
 echo
 
 # psql запускаем в поде с базой. тут своя таблица, отдельно от docker compose
