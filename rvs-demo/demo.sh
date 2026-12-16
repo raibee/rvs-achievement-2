@@ -10,7 +10,7 @@ echo
 
 echo "2. Код в app.py"
 # -n чтобы было видно на какой строке в коде
-grep -nE 'LOCK TABLE|SELECT n FROM|INSERT INTO' app.py
+grep -nE 'INSERT INTO|WHERE NOT EXISTS|ON CONFLICT|RETURNING n' app.py
 echo
 
 echo "3. Проверка POST /increment"
