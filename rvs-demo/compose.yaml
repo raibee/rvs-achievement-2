@@ -16,18 +16,42 @@ services: # тут описываем что запускаем вместе
       timeout: 3s
       retries: 30
 
+  broker:
+    image: rvs-demo-api:ordered-v1
+    pull_policy: never
+    restart: on-failure # потеряли соединение с бд, при перезапуске заново читаем таблицу
+    command: ["python", "-u", "broker.py"] # один брокер на все процессы api
+    environment:
+      PGHOST: db
+      PGDATABASE: achievement2
+      PGUSER: postgres
+      PGPASSWORD: ${DB_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck: # брокер открывает порт когда уже прочитал числа из бд
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9000), 2).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
   api:
-    build: . # образ для api собираем сами, Dockerfile лежит в этой папке
+    image: rvs-demo-api:ordered-v1
+    build: .
+    pull_policy: never
     ports:
       - "127.0.0.1:8080:8000" # 8080 в убунту, 8000 внутри контейнера
     environment:
-      PGHOST: db # db - так назвали сервис выше. 127.0.0.1 тут указывал бы на сам api
-      PGDATABASE: achievement2 # к какой бд подключаемся
-      PGUSER: postgres # под каким пользователем
-      PGPASSWORD: ${DB_PASSWORD} # тот же пароль из .env, что и у бд выше
-    depends_on: # ждем пока бд начнет отвечать, потом запускаем api
-      db:
+      BROKER_HOST: broker # куда пересылать число
+      BROKER_PORT: "9000"
+    depends_on:
+      broker:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
 volumes:
   data:
