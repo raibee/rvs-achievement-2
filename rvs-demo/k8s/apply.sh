@@ -37,6 +37,6 @@ $(sed 's/^/    /' schema.sql)
 EOF
 
 kubectl -n "$ns" apply -f - < k8s/rvs.yaml
-kubectl -n "$ns" rollout status deployment/rvs-db --timeout=180s
-kubectl -n "$ns" rollout status deployment/rvs-api --timeout=180s
+kubectl -n "$ns" rollout status deployment/rvs-db --timeout=750s
+kubectl -n "$ns" rollout status deployment/rvs-api --timeout=750s
 kubectl -n "$ns" get pods,svc,ingress

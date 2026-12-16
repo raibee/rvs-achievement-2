@@ -70,6 +70,8 @@ kind: Deployment
 metadata:
   name: rvs-api
 spec:
+  strategy:
+    rollingUpdate: {maxSurge: 2, maxUnavailable: 0}
   replicas: 2 # две копии приложения работают с одной бд
   selector:
     matchLabels: {app: rvs-api}
@@ -79,7 +81,7 @@ spec:
     spec:
       containers:
         - name: api
-          image: docker.io/library/rvs-demo-api:latest
+          image: docker.io/library/rvs-demo-api:async-v1
           imagePullPolicy: IfNotPresent # образ уже загрузили в локальный кластер
           env:
             - name: PGHOST
